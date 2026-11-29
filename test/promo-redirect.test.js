@@ -96,10 +96,36 @@ test('a missing binding or failed D1 write does not break a store redirect or re
   assert.equal(attempted, 1);
 });
 
+test('Worker context keeps the write alive without blocking the 302 on D1', async () => {
+  const pending = Promise.withResolvers();
+  const registered = [];
+  const env = { HUB_DB: { prepare: () => ({ bind: () => ({ run: () => pending.promise }) }) } };
+  let deadline;
+  try {
+    const result = await Promise.race([
+      worker.fetch(new Request(`${origin}/go/doktor-test`), env, { waitUntil: p => registered.push(p) }),
+      new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('redirect blocked on D1')), 500); }),
+    ]);
+    await assertRedirect(result, stores.get('doktor'));
+    assert.equal(registered.length, 1);
+  } finally {
+    clearTimeout(deadline);
+    pending.resolve();
+    await Promise.all(registered);
+  }
+});
+
 test('workerd + local D1: atomic aggregate writes, UTC bucket and isolated test readback', async () => {
   const bundle = await build({
     stdin: { contents: `import {promoRedirect} from './src/promo-redirect.js';
-      export default {fetch: (req, env) => promoRedirect(req, env, Date.parse('2026-11-30T00:00:00Z'))};`,
+      export default {async fetch(req, env, ctx) {
+        const pending = [];
+        const response = await promoRedirect(req, env, {waitUntil(p) { ctx.waitUntil(p); pending.push(p); }},
+          Date.parse('2026-11-30T00:00:00Z'));
+        // Join the recorded background write in this fixture for deterministic readback.
+        await Promise.all(pending);
+        return response;
+      }};`,
     resolveDir: root },
     bundle: true, write: false, format: 'esm', platform: 'neutral',
   });

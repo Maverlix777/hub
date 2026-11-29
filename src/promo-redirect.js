@@ -39,8 +39,16 @@ function likelyHuman(headers) {
     && !['sec-purpose', 'purpose', 'x-purpose'].some(name => /prefetch|prerender|preview/i.test(headers.get(name) || ''));
 }
 
+async function recordClick(db, day, app, source, human) {
+  try {
+    await db.prepare(increment).bind(day, app, source, human).run();
+  } catch {
+    // Preserve the link during a D1 failure; never log request fields or D1 errors.
+  }
+}
+
 // Return null outside the reserved namespace so a private entry can delegate unchanged.
-export async function promoRedirect(request, env, now = Date.now()) {
+export async function promoRedirect(request, env, ctx, now = Date.now()) {
   const { origin, pathname } = new URL(request.url);
   if (origin !== ORIGIN || (pathname !== '/go' && !pathname.startsWith('/go/'))) return null;
   const match = pathPattern.exec(pathname);
@@ -52,13 +60,10 @@ export async function promoRedirect(request, env, now = Date.now()) {
   }
   const [, app, source] = match;
   if (request.method === 'GET') {
-    try {
-      const day = new Date(now).toISOString().slice(0, 10);
-      await env.HUB_DB.prepare(increment).bind(day, app, source,
-        Number(source !== 'test' && likelyHuman(request.headers))).run();
-    } catch {
-      // Preserve the link during a D1 failure; never log request fields or D1 errors.
-    }
+    const day = new Date(now).toISOString().slice(0, 10);
+    const write = recordClick(env.HUB_DB, day, app, source, Number(source !== 'test' && likelyHuman(request.headers)));
+    if (ctx?.waitUntil) ctx.waitUntil(write);
+    else await write;
   }
   return new Response(null, { status: 302, headers: { ...responseHeaders, location: stores.get(app) } });
 }

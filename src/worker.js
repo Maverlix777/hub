@@ -665,7 +665,7 @@ export function createWorker(webauthn = {
   const core = {
     async fetch(request, env, ctx, state = {}) {
       const now = Date.now();
-      const promo = await promoRedirect(request, env, now);
+      const promo = await promoRedirect(request, env, ctx, now);
       if (promo) return promo;
       const canonicalOrigin = env.CANONICAL_ORIGIN || 'https://hub.kolobovdjp.org';
       const receivedUrl = new URL(request.url);
