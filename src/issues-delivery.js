@@ -9,7 +9,10 @@ const requireThat = (test, code = 'delivery_unavailable') => { if (!test) throw 
 // Only locally constructed diagnostics can become persisted preflight subtypes.
 // Never persist an upstream error message, response body, URL or credential.
 class PreflightFailure extends Error {
-  constructor(subtype) { super(`delivery_unavailable_${subtype}`); }
+  constructor(subtype) {
+    super(`delivery_unavailable_${subtype}`);
+    this.code = this.message;
+  }
 }
 const unavailable = subtype => new PreflightFailure(subtype);
 function httpFailure(status) {
@@ -75,7 +78,7 @@ function verifiedReceipt(value, intent, now) {
   return { kind: 'comment', url: value.html_url, issueNumber: intent.issueNumber, commentId: value.id, deliveredAt: now };
 }
 
-function client(env, fetchImpl, clock, deadline) {
+export function githubIssuesClient(env, fetchImpl, clock, deadline, userAgent = 'hub-issues-outbox') {
   return async (path, body) => {
     requireThat(path === '' || path.startsWith('/'));
     const remaining = deadline - clock();
@@ -97,7 +100,7 @@ function client(env, fetchImpl, clock, deadline) {
     try {
       const response = await bounded(Promise.resolve().then(() => fetchImpl(`${API}${path}`, { method: body ? 'POST' : 'GET', redirect: 'manual',
         signal: controller.signal, headers: { authorization: `Bearer ${env.HUB_ISSUES_GITHUB_TOKEN}`,
-          accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'hub-issues-outbox',
+          accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': userAgent,
           ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })));
       if (!response || !Number.isInteger(response.status)) throw unavailable('malformed');
       // Workerd supports manual redirects. Never forward a bearer token to Location.
@@ -164,7 +167,7 @@ export async function flushIssueDelivery(db, env, itemId, options = {}) {
   const { item, attempt } = claim;
   let attempted = Boolean(item.deliveryIntent);
   try {
-    const api = client(env, options.fetchImpl || fetch, clock, deadline);
+    const api = githubIssuesClient(env, options.fetchImpl || fetch, clock, deadline);
     const metadata = await api('');
     if (!metadata || metadata.full_name !== REPO || metadata.private !== true || metadata.visibility !== 'private' || metadata.has_issues !== true) {
       throw unavailable('metadata');

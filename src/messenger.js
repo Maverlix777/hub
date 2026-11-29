@@ -1,27 +1,23 @@
 // Mini messenger over GitHub issues. The token stays in the Worker; the browser only sees
 // sanitized thread data for issues that this owner's own synced outbox items created.
-const REPO = 'Maverlix777/agent-handoffs';
-const API = `https://api.github.com/repos/${REPO}`;
+import { githubIssuesClient } from './issues-delivery.js';
+import { ADDRESSEES } from './outbox.js';
+
 const MAX_TEXT = 8000;
+const COMMENT_PAGE_SIZE = 100;
+const MAX_COMMENT_PAGES = 2;
 const MARKER = /^<!-- hub-(?:outbox|reply):[^>]*-->/;
-const AGENT_MARKER = /^<!-- agent:(claude|codex|snezhana|pedro) -->(?:\r?\n|$)/;
+const AGENT_MARKER = new RegExp(`^<!-- agent:(${ADDRESSEES.join('|')}) -->(?:\\r?\\n|$)`);
 const LEGACY_AGENT_MARKER = /^<!-- snezhana-answer -->(?:\r?\n|\\n|$)/;
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', snezhana: 'Снежана', pedro: 'Педро' };
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', snezhana: 'Снежана', pedro: 'Педро', mazila: 'Мазила' };
 const failure = (code) => Object.assign(new Error(code), { code });
 
 function tokenReady(env) {
   return env.HUB_ISSUES_ENABLED === 'true' && typeof env.HUB_ISSUES_GITHUB_TOKEN === 'string' && env.HUB_ISSUES_GITHUB_TOKEN.length >= 20;
 }
 
-async function gh(env, path, body, fetchImpl = fetch) {
-  const response = await fetchImpl(`${API}${path}`, {
-    method: body ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
-    headers: { authorization: `Bearer ${env.HUB_ISSUES_GITHUB_TOKEN}`, accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28', 'user-agent': 'hub-messenger', ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok) throw failure('github_unavailable');
-  return response.json();
+function gh(env, path, body, fetchImpl) {
+  return githubIssuesClient(env, fetchImpl, Date.now, Date.now() + 8000, 'hub-messenger')(path, body);
 }
 
 // Hub-written bodies carry the owner text in a fenced block; anything else is shown as is.
@@ -69,16 +65,19 @@ export async function readThread(db, env, ownerId, issue, fetchImpl = fetch) {
   const head = await gh(env, `/issues/${issue}`, null, fetchImpl);
   if (!head || head.number !== issue || head.pull_request) throw failure('github_unavailable');
   const comments = [];
-  for (let page = 1; page <= 2; page += 1) {
-    const rows = await gh(env, `/issues/${issue}/comments?per_page=100&page=${page}`, null, fetchImpl);
+  let truncated = false;
+  for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
+    const rows = await gh(env, `/issues/${issue}/comments?per_page=${COMMENT_PAGE_SIZE}&page=${page}`, null, fetchImpl);
     if (!Array.isArray(rows)) throw failure('github_unavailable');
     comments.push(...rows);
-    if (rows.length < 100) break;
+    if (rows.length < COMMENT_PAGE_SIZE) break;
+    // A full final page cannot rule out more comments without another request.
+    truncated = page === MAX_COMMENT_PAGES;
   }
   const messages = [{ id: `i${issue}`, ...ownerText(head.body), author: 'Максим', at: head.created_at },
     ...comments.map((c) => ({ id: String(c.id), author: c.user?.login || 'agent', ...ownerText(c.body), at: c.created_at }))]
     .map((m) => ({ ...m, author: m.mine ? 'Максим' : String(m.author).slice(0, 60) }));
-  return { issue, addressee: payload.addressee, mode: payload.mode === 'chat' ? 'chat' : 'task', state: head.state, messages };
+  return { issue, addressee: payload.addressee, mode: payload.mode === 'chat' ? 'chat' : 'task', state: head.state, messages, truncated };
 }
 
 export async function replyToThread(db, env, ownerId, issue, text, author, fetchImpl = fetch) {

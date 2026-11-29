@@ -26,7 +26,7 @@ on:
       apply_migrations:
         description: Apply D1 migrations (hub-auth, remote) before deploying
         type: boolean
-        default: true
+        default: false
       routes:
         description: Comma-separated zone routes to sync (empty = leave routes untouched)
         type: string
@@ -46,7 +46,8 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    if: github.repository == 'Maverlix777/hub' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     environment: production
     steps:
       - name: Require explicit overwrite confirmation
@@ -64,6 +65,8 @@ jobs:
           cache: npm
       - name: Install Cloudflare Worker dependencies
         run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
       - name: Test WebAuthn and session worker
         run: npm test
       - name: Check required deploy settings are present
