@@ -7,6 +7,7 @@ import { readIssueResponses } from './issue-responses.js';
 import { handlePush } from './push.js';
 import { handlePresence } from './presence.js';
 import { listThreads, readThread, replyToThread } from './messenger.js';
+import { promoRedirect } from './promo-redirect.js';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -664,6 +665,8 @@ export function createWorker(webauthn = {
   const core = {
     async fetch(request, env, ctx, state = {}) {
       const now = Date.now();
+      const promo = await promoRedirect(request, env, now);
+      if (promo) return promo;
       const canonicalOrigin = env.CANONICAL_ORIGIN || 'https://hub.kolobovdjp.org';
       const receivedUrl = new URL(request.url);
       let trustedClientIP = null;
