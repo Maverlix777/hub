@@ -22,9 +22,9 @@ function validKey(value, bytes) {
 }
 
 export function validPushSubscription(value) {
-  return value && validPushEndpoint(value.endpoint) && value.keys
+  return Boolean(value && validPushEndpoint(value.endpoint) && value.keys
     && validKey(value.keys.p256dh, 65) && Buffer.from(value.keys.p256dh, 'base64url')[0] === 4
-    && validKey(value.keys.auth, 16);
+    && validKey(value.keys.auth, 16));
 }
 
 // APNs device token: hex string (32 bytes today, Apple allows longer).
