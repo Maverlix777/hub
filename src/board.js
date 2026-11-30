@@ -40,7 +40,7 @@ export function parseStatusSince(text) {
 }
 export function statusAgeLabel(since, now = Date.now()) {
   const t = Date.parse(since || '');
-  if (!Number.isFinite(t) || t - now > 5 * 60000) return 'нет данных';
+  if (!Number.isFinite(now - t) || t - now > 5 * 60000) return 'нет данных';
   const hours = Math.max(0, Math.floor((now - t) / 3600000));
   return hours < 48 ? `в статусе ${hours} ч` : `в статусе ${Math.floor(hours / 24)} дн`;
 }
@@ -65,7 +65,8 @@ function detail(card, metadata, raw, line) {
 }
 export function parseBoard(text, source = 'board', metadata = {}) {
   const cards = []; const unmapped = []; let header = null; let inDoneSection = false;
-  const lines = String(text || '').split('\n');
+  text = String(text || '');
+  const lines = text.split('\n');
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index].trim();
     const heading = /^#{1,6}\s+(.*)$/.exec(line);

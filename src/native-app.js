@@ -21,7 +21,7 @@ const WELL_KNOWN = {
 };
 
 export function wellKnownResponse(pathname, method) {
-  const body = WELL_KNOWN[pathname];
+  const body = Object.hasOwn(WELL_KNOWN, pathname) ? WELL_KNOWN[pathname] : null;
   if (!body) return null;
   if (!['GET', 'HEAD'].includes(method)) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
   return new Response(method === 'HEAD' ? null : JSON.stringify(body), {
